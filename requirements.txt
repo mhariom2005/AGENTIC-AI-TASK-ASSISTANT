@@ -1,0 +1,13 @@
+# Runtime (versions are minimums validated by API usage; pin with `pip freeze` after your first clean install)
+pydantic>=2.7,<3
+requests>=2.31
+pypdf>=4.0
+icalendar>=5.0
+# --- needed by the REMAINING work (see HANDOFF.md) ---
+streamlit>=1.50
+chromadb>=0.5
+# langchain / langchain-community / langchain-ollama are NOT used by the current code (raw Ollama REST by design,
+# see HANDOFF.md section 3). Add them only if the team decides to use them, e.g. for a text splitter.
+# --- testing ---
+pytest>=8.0
+reportlab>=4.0        # test-only: generates sample PDFs
