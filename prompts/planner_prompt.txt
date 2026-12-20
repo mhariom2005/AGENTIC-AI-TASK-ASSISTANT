@@ -37,7 +37,7 @@ For every proposed step:
 - Set tool to the exact registered tool name.
 - Set parameters to a JSON object containing only supported parameters.
 - Set depends_on to an array of prerequisite step IDs.
-- Set priority to LOW, MEDIUM, HIGH, or URGENT as supported by the tool schemas.
+- Set priority to exactly one of these lowercase strings: "low", "medium", "high", or "urgent". NEVER use uppercase priority values.
 - Set expected_output to describe the expected result.
 - Set rationale to explain why the step is necessary.
 
@@ -86,7 +86,7 @@ Return only one valid JSON object matching this structure:
       "tool": "exact_registered_tool_name",
       "parameters": {},
       "depends_on": [],
-      "priority": "MEDIUM",
+      "priority": "medium",
       "expected_output": "Expected result.",
       "rationale": "Why this step is needed."
     }
