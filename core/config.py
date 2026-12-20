@@ -1,15 +1,11 @@
-"""Configuration loaded from environment variables (and an optional .env file).
 
-Responsibility: one immutable Settings object, validated at start-up.
-No secrets are required: the stack is fully local (Ollama + SQLite + Chroma).
-"""
+"""Configuration loaded from environment variables and optional .env."""
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Optional
-from urllib.parse import urlparse
 
 from core.exceptions import ConfigurationError
 
@@ -17,7 +13,6 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def load_env_file(path: Path) -> dict[str, str]:
-    """Parse a minimal KEY=VALUE .env file (no export, no interpolation)."""
     values: dict[str, str] = {}
     if not path.is_file():
         return values
@@ -37,16 +32,28 @@ def _resolve(p: str) -> Path:
 
 @dataclass(frozen=True)
 class Settings:
-    ollama_base_url: str = "http://localhost:11434"
-    llm_model: str = "llama3.2:3b"
-    embedding_model: str = "nomic-embed-text"
+    # Hosted Gemini API
+    gemini_api_key: str = ""
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    llm_model: str = "gemini-3.8-flash"
+    embedding_model: str = "gemini-embedding-001"
+    embedding_dimensions: int = 768
+
+    # Request behavior
     llm_timeout_s: float = 120.0
     llm_max_retries: int = 2
     llm_temperature: float = 0.1
+
+    # Legacy field retained for compatibility; no Ollama connection is used.
+    ollama_base_url: str = "http://localhost:11434"
+
+    # Storage
     db_path: Path = PROJECT_ROOT / "data" / "assistant.db"
     chroma_dir: Path = PROJECT_ROOT / "data" / "chroma"
     documents_dir: Path = PROJECT_ROOT / "data" / "documents"
     exports_dir: Path = PROJECT_ROOT / "data" / "exports"
+
+    # Application limits
     log_level: str = "INFO"
     chunk_size: int = 1000
     chunk_overlap: int = 150
@@ -57,10 +64,12 @@ class Settings:
     study_session_minutes: int = 60
 
     @classmethod
-    def from_env(cls, env: Optional[Mapping[str, str]] = None, dotenv: Optional[Path] = None) -> "Settings":
-        """Build Settings. Precedence: explicit `env` mapping > process env > .env file > defaults."""
-        merged: dict[str, str] = {}
-        merged.update(load_env_file(dotenv or PROJECT_ROOT / ".env"))
+    def from_env(
+        cls,
+        env: Optional[Mapping[str, str]] = None,
+        dotenv: Optional[Path] = None,
+    ) -> "Settings":
+        merged = load_env_file(dotenv or PROJECT_ROOT / ".env")
         merged.update(os.environ if env is None else env)
         d = cls()
 
@@ -69,12 +78,15 @@ class Settings:
 
         try:
             s = cls(
-                ollama_base_url=str(get("OLLAMA_BASE_URL", d.ollama_base_url)).rstrip("/"),
+                gemini_api_key=str(get("GEMINI_API_KEY", d.gemini_api_key)).strip(),
+                gemini_base_url=str(get("GEMINI_BASE_URL", d.gemini_base_url)).rstrip("/"),
                 llm_model=str(get("LLM_MODEL", d.llm_model)),
                 embedding_model=str(get("EMBEDDING_MODEL", d.embedding_model)),
+                embedding_dimensions=int(get("EMBEDDING_DIMENSIONS", d.embedding_dimensions)),
                 llm_timeout_s=float(get("LLM_TIMEOUT_S", d.llm_timeout_s)),
                 llm_max_retries=int(get("LLM_MAX_RETRIES", d.llm_max_retries)),
                 llm_temperature=float(get("LLM_TEMPERATURE", d.llm_temperature)),
+                ollama_base_url=str(get("OLLAMA_BASE_URL", d.ollama_base_url)).rstrip("/"),
                 db_path=_resolve(str(get("DB_PATH", d.db_path))),
                 chroma_dir=_resolve(str(get("CHROMA_DIR", d.chroma_dir))),
                 documents_dir=_resolve(str(get("DOCUMENTS_DIR", d.documents_dir))),
@@ -90,15 +102,17 @@ class Settings:
             )
         except ValueError as exc:
             raise ConfigurationError(f"Invalid numeric environment value: {exc}") from exc
+
         s.validate()
         return s
 
     def validate(self) -> None:
-        parsed = urlparse(self.ollama_base_url)
-        if parsed.scheme not in ("http", "https") or not parsed.netloc:
-            raise ConfigurationError(f"OLLAMA_BASE_URL is not a valid URL: {self.ollama_base_url!r}")
+        if not self.gemini_base_url.startswith("https://"):
+            raise ConfigurationError("GEMINI_BASE_URL must use HTTPS")
         if not self.llm_model.strip() or not self.embedding_model.strip():
             raise ConfigurationError("LLM_MODEL and EMBEDDING_MODEL must be non-empty")
+        if not 1 <= self.embedding_dimensions <= 3072:
+            raise ConfigurationError("EMBEDDING_DIMENSIONS must be between 1 and 3072")
         if self.llm_timeout_s <= 0:
             raise ConfigurationError("LLM_TIMEOUT_S must be > 0")
         if not 0 <= self.llm_max_retries <= 10:
