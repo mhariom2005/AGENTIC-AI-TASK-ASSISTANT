@@ -40,6 +40,7 @@ class GeminiEmbedder:
                 "GEMINI_API_KEY is not configured. "
                 "Add it under Streamlit Cloud app Secrets."
             )
+
         return {
             "Content-Type": "application/json",
             "x-goog-api-key": self.settings.gemini_api_key,
@@ -51,7 +52,8 @@ class GeminiEmbedder:
 
     def embed_query(self, text: str) -> list[float]:
         """Embed a search query."""
-        return self._embed([text], "RETRIEVAL_QUERY")[0]
+        vectors = self._embed([text], "RETRIEVAL_QUERY")
+        return vectors[0]
 
     def _embed(
         self,
@@ -61,7 +63,7 @@ class GeminiEmbedder:
         if not texts:
             return []
 
-        results = []
+        results: list[list[float]] = []
 
         for start in range(0, len(texts), BATCH_SIZE):
             batch = texts[start:start + BATCH_SIZE]
@@ -92,7 +94,7 @@ class GeminiEmbedder:
         ]
 
         payload = {"requests": requests_payload}
-        last_error = None
+        last_error: Optional[Exception] = None
 
         for attempt in range(self.settings.llm_max_retries + 1):
             try:
@@ -130,7 +132,7 @@ class GeminiEmbedder:
                         "Gemini returned an unexpected number of embeddings."
                     )
 
-                vectors = []
+                vectors: list[list[float]] = []
 
                 for item in embeddings:
                     vector = item.get("values", [])
@@ -181,6 +183,8 @@ class GeminiEmbedder:
                     "Gemini returned an invalid embedding response."
                 )
                 last_error.__cause__ = exc
+            except LLMError:
+                raise
 
             if attempt < self.settings.llm_max_retries:
                 delay = min(2 ** attempt, 8)
@@ -192,3 +196,7 @@ class GeminiEmbedder:
                 self.sleep(delay)
 
         raise last_error or LLMError("Gemini embedding failed.")
+
+
+# Backward compatibility for existing document service imports.
+Embedder = GeminiEmbedder
