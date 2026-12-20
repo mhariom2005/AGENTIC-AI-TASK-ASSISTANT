@@ -1,11 +1,5 @@
 
-"""Hosted Gemini client (REST).
-
-Provides connectivity/model checks, text generation with timeout + retry,
-and structured generation validated against a Pydantic model.
-
-Dependencies: requests, pydantic.
-"""
+"""Hosted Gemini client using the Google Gemini REST API."""
 from __future__ import annotations
 
 import json
@@ -38,7 +32,12 @@ INSTALL_HELP = (
 def extract_json(raw: str) -> Any:
     """Parse JSON from model output, tolerating fences and surrounding prose."""
     text = raw.strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL | re.IGNORECASE)
+
+    fence = re.search(
+        r"```(?:json)?\s*(.*?)```",
+        text,
+        re.DOTALL | re.IGNORECASE,
+    )
     if fence:
         text = fence.group(1).strip()
 
@@ -48,10 +47,15 @@ def extract_json(raw: str) -> Any:
         pass
 
     start = text.find("{")
+
     while start != -1:
-        depth, in_str, esc = 0, False, False
+        depth = 0
+        in_str = False
+        esc = False
+
         for i in range(start, len(text)):
             ch = text[i]
+
             if in_str:
                 if esc:
                     esc = False
@@ -65,18 +69,20 @@ def extract_json(raw: str) -> Any:
                 depth += 1
             elif ch == "}":
                 depth -= 1
+
                 if depth == 0:
                     try:
                         return json.loads(text[start:i + 1])
                     except json.JSONDecodeError:
                         break
+
         start = text.find("{", start + 1)
 
     raise ValueError("No valid JSON object found in model output")
 
 
 class GeminiClient:
-    """Gemini API client with the same interface as the previous Ollama client."""
+    """Gemini text-generation client."""
 
     def __init__(
         self,
@@ -93,6 +99,7 @@ class GeminiClient:
             raise LLMConnectionError(
                 "GEMINI_API_KEY is missing. Add it to Streamlit Cloud Secrets."
             )
+
         return {
             "x-goog-api-key": self.settings.gemini_api_key,
             "Content-Type": "application/json",
@@ -104,10 +111,8 @@ class GeminiClient:
             f"{model}:{action}"
         )
 
-    # ---- connectivity -----------------------------------------------------
-
     def list_models(self) -> list[str]:
-        """List models visible to this API key."""
+        """List models visible to the configured API key."""
         try:
             response = self.session.get(
                 f"{self.settings.gemini_base_url}/models",
@@ -115,19 +120,28 @@ class GeminiClient:
                 timeout=min(15.0, self.settings.llm_timeout_s),
             )
             response.raise_for_status()
+
             return [
                 item.get("name", "").removeprefix("models/")
                 for item in response.json().get("models", [])
                 if item.get("name")
             ]
+
         except requests.exceptions.Timeout as exc:
-            raise LLMTimeoutError("Gemini model-list request timed out") from exc
+            raise LLMTimeoutError(
+                "Gemini model-list request timed out."
+            ) from exc
+
         except requests.exceptions.HTTPError as exc:
             raise LLMConnectionError(
                 f"Gemini rejected the model-list request: {exc}"
             ) from exc
+
         except requests.exceptions.RequestException as exc:
-            raise LLMConnectionError(f"Cannot connect to Gemini: {exc}") from exc
+            raise LLMConnectionError(
+                f"Cannot connect to Gemini: {exc}"
+            ) from exc
+
         except ValueError as exc:
             raise LLMConnectionError(
                 f"Gemini returned an invalid model-list response: {exc}"
@@ -135,25 +149,32 @@ class GeminiClient:
 
     @staticmethod
     def _matches(wanted: str, available: str) -> bool:
-        return wanted.removeprefix("models/") == available.removeprefix("models/")
+        return (
+            wanted.removeprefix("models/")
+            == available.removeprefix("models/")
+        )
 
-    def check_model_available(self, model: Optional[str] = None) -> bool:
+    def check_model_available(
+        self,
+        model: Optional[str] = None,
+    ) -> bool:
         wanted = model or self.settings.llm_model
-        return any(self._matches(wanted, item) for item in self.list_models())
+        return any(
+            self._matches(wanted, item)
+            for item in self.list_models()
+        )
 
     def ensure_ready(self) -> None:
-        """Check that both configured models are visible to the API key."""
-        models = self.list_models()
-        for wanted in (
-            self.settings.llm_model,
-            self.settings.embedding_model,
-        ):
-            if not any(self._matches(wanted, item) for item in models):
-                raise ModelNotAvailableError(
-                    f"Gemini model '{wanted}' is not available to this API key."
-                )
+        """Check text-generation model visibility.
 
-    # ---- generation -------------------------------------------------------
+        Embedding availability is checked by the embedding endpoint itself
+        when a document is indexed or a query is embedded.
+        """
+        if not self.check_model_available(self.settings.llm_model):
+            raise ModelNotAvailableError(
+                f"Gemini generation model '{self.settings.llm_model}' "
+                "is not visible to this API key."
+            )
 
     def generate(
         self,
@@ -161,6 +182,7 @@ class GeminiClient:
         system: Optional[str] = None,
         json_mode: bool = False,
     ) -> str:
+        """Generate text, with bounded retries for transient failures."""
         payload: dict[str, Any] = {
             "contents": [
                 {
@@ -179,7 +201,9 @@ class GeminiClient:
             }
 
         if json_mode:
-            payload["generationConfig"]["responseMimeType"] = "application/json"
+            payload["generationConfig"]["responseMimeType"] = (
+                "application/json"
+            )
 
         last: Optional[Exception] = None
 
@@ -194,11 +218,11 @@ class GeminiClient:
 
                 if response.status_code == 404:
                     raise ModelNotAvailableError(
-                        f"Gemini model '{self.settings.llm_model}' was not found "
-                        "or is unavailable to this API key."
+                        f"Gemini model '{self.settings.llm_model}' "
+                        "was not found or is unavailable."
                     )
 
-                if response.status_code == 401 or response.status_code == 403:
+                if response.status_code in (401, 403):
                     raise LLMConnectionError(
                         "Gemini authentication failed. Check GEMINI_API_KEY "
                         "and its project permissions."
@@ -206,21 +230,27 @@ class GeminiClient:
 
                 if response.status_code == 429:
                     raise LLMConnectionError(
-                        "Gemini API quota or rate limit reached. Try again later "
-                        "or check your Google AI Studio usage limits."
+                        "Gemini API quota or rate limit reached. "
+                        "Check your Google AI Studio usage limits."
                     )
 
                 response.raise_for_status()
                 data = response.json()
 
                 candidates = data.get("candidates", [])
+
                 if not candidates:
                     raise LLMError(
-                        "Gemini returned no candidates. The request may have "
-                        "been blocked or stopped."
+                        "Gemini returned no candidates. "
+                        "The request may have been blocked or stopped."
                     )
 
-                parts = candidates[0].get("content", {}).get("parts", [])
+                parts = (
+                    candidates[0]
+                    .get("content", {})
+                    .get("parts", [])
+                )
+
                 result = "".join(
                     part.get("text", "")
                     for part in parts
@@ -228,30 +258,41 @@ class GeminiClient:
                 ).strip()
 
                 if not result:
-                    raise LLMError("Gemini returned an empty response.")
+                    raise LLMError(
+                        "Gemini returned an empty response."
+                    )
 
                 return result
 
-            except ModelNotAvailableError:
+            except (ModelNotAvailableError, LLMConnectionError):
                 raise
-            except LLMConnectionError:
-                raise
+
             except requests.exceptions.Timeout as exc:
                 last = LLMTimeoutError(
-                    f"Gemini timed out after {self.settings.llm_timeout_s}s."
+                    f"Gemini timed out after "
+                    f"{self.settings.llm_timeout_s}s."
                 )
                 last.__cause__ = exc
+
             except requests.exceptions.ConnectionError as exc:
                 last = LLMConnectionError(
                     "Cannot connect to the Gemini API."
                 )
                 last.__cause__ = exc
+
             except requests.exceptions.HTTPError as exc:
                 last = LLMError(f"Gemini HTTP error: {exc}")
+
             except requests.exceptions.RequestException as exc:
-                last = LLMConnectionError(f"Gemini request failed: {exc}")
+                last = LLMConnectionError(
+                    f"Gemini request failed: {exc}"
+                )
+
             except (ValueError, KeyError, TypeError) as exc:
-                last = LLMError(f"Invalid Gemini response: {exc}")
+                last = LLMError(
+                    f"Invalid Gemini response: {exc}"
+                )
+
             except LLMError as exc:
                 last = exc
 
@@ -276,7 +317,7 @@ class GeminiClient:
     ) -> T:
         """Generate JSON and validate it against a Pydantic model."""
         current = prompt
-        last_err = ""
+        last_error = ""
 
         for attempt in range(self.settings.llm_max_retries + 1):
             raw = self.generate(
@@ -284,25 +325,26 @@ class GeminiClient:
                 system=system,
                 json_mode=True,
             )
+
             try:
                 return schema.model_validate(extract_json(raw))
+
             except (ValueError, ValidationError) as exc:
-                last_err = str(exc)[:800]
+                last_error = str(exc)[:800]
+
                 logger.warning(
                     "Invalid Gemini output (attempt %d): %s",
                     attempt + 1,
-                    last_err,
+                    last_error,
                 )
+
                 current = (
-                    f"{prompt}\n\nYour previous reply was invalid: {last_err}\n"
+                    f"{prompt}\n\n"
+                    f"Your previous reply was invalid: {last_error}\n"
                     "Reply again with ONLY one corrected JSON object "
                     "that matches the schema."
                 )
 
         raise InvalidModelResponseError(
-            f"Gemini output failed validation after retries: {last_err}"
+            f"Gemini output failed validation after retries: {last_error}"
         )
-
-
-# Temporary compatibility alias while the rest of the application is migrated.
-OllamaClient = GeminiClient
