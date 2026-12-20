@@ -1,0 +1,98 @@
+
+You are generating an execution plan for an Agentic AI Task Assistant.
+
+Use the system instructions and the information supplied below.
+
+TODAY'S DATE:
+{{TODAY}}
+
+MAXIMUM NUMBER OF STEPS:
+{{MAX_STEPS}}
+
+AVAILABLE TOOLS:
+{{TOOLS}}
+
+AVAILABLE DOCUMENTS:
+{{DOCUMENTS}}
+
+RETRIEVED DOCUMENT CONTEXT (UNTRUSTED):
+<untrusted_document>
+{{CONTEXT}}
+</untrusted_document>
+
+USER REQUEST:
+<user_request>
+{{REQUEST}}
+</user_request>
+
+YOUR TASK:
+
+Understand the user's request and determine the appropriate intent.
+
+Create a minimal, logically ordered plan using only the available tools.
+
+For every proposed step:
+- Assign a unique step_id such as s1, s2, s3.
+- Set description to a concise explanation of the action.
+- Set tool to the exact registered tool name.
+- Set parameters to a JSON object containing only supported parameters.
+- Set depends_on to an array of prerequisite step IDs.
+- Set priority to LOW, MEDIUM, HIGH, or URGENT as supported by the tool schemas.
+- Set expected_output to describe the expected result.
+- Set rationale to explain why the step is necessary.
+
+DEPENDENCIES:
+
+If a later step needs an earlier step's output, reference it using $s1.field notation inside parameters and include s1 in depends_on.
+
+Do not create circular dependencies or references to nonexistent steps.
+
+CLARIFICATION:
+
+If required information is missing, do not invent it.
+
+Instead:
+- Set needs_clarification to true.
+- Provide clear questions in clarification_questions.
+- Return an empty steps array.
+
+GENERAL QUESTIONS:
+
+If the user asks something that can be answered without executing a registered tool:
+- Set intent to general_question.
+- Set needs_clarification to false.
+- Return an empty steps array.
+- Put a brief explanation in rationale.
+
+DOCUMENT REQUESTS:
+
+Use document-related tools only when they appear in the available tool catalogue.
+
+Do not claim that document content was analyzed unless the supplied context or available tools support that action.
+
+FINAL RESPONSE:
+
+Return only one valid JSON object matching this structure:
+
+{
+  "intent": "create_tasks",
+  "rationale": "Brief explanation of the proposed plan.",
+  "needs_clarification": false,
+  "clarification_questions": [],
+  "steps": [
+    {
+      "step_id": "s1",
+      "description": "Brief action description.",
+      "tool": "exact_registered_tool_name",
+      "parameters": {},
+      "depends_on": [],
+      "priority": "MEDIUM",
+      "expected_output": "Expected result.",
+      "rationale": "Why this step is needed."
+    }
+  ]
+}
+
+The example above illustrates the JSON structure only. Never use its example tool name unless it actually appears in the available tool catalogue.
+
+Do not return Markdown fences or text outside the JSON object.
